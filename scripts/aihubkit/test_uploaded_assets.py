@@ -9,19 +9,19 @@ class UploadedAssetsTests(unittest.TestCase):
     def test_latest_copy_and_normalized_versioned_name_are_both_verified(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            latest = 'aihubkit-customer-latest-windows-amd64.zip'
+            latest = '客户 TV-latest-windows-amd64.zip'
             original = 'Customer TV-v1.2.3-windows-amd64.zip'
             for name in (original, latest):
                 (root / name).write_bytes(b'fixture')
             digest = hashlib.sha256(b'fixture').hexdigest()
             assets = [dict(name=name, digest='sha256:' + digest, size=7, state='uploaded')
-                      for name in ('Customer.TV-v1.2.3-windows-amd64.zip', latest)]
-            notes = reconcile(root, assets, f'`{original}`')
-            self.assertEqual(notes, '`Customer.TV-v1.2.3-windows-amd64.zip`')
+                      for name in ('TV-v1.2.3-windows-amd64.zip', 'TV-latest-windows-amd64.zip')]
+            notes = reconcile(root, assets, f'`{original}` `客户 TV-latest-windows-amd64.zip`')
+            self.assertEqual(notes, '`TV-v1.2.3-windows-amd64.zip` `TV-latest-windows-amd64.zip`')
             self.assertEqual(len((root / 'SHA256SUMS.txt').read_text().splitlines()), 2)
             assets[1]['name'] = 'changed-latest.zip'
-            with self.assertRaisesRegex(ValueError, 'Stable latest filename'):
-                reconcile(root, assets, '')
+            with self.assertRaisesRegex(ValueError, 'filename marker was changed'):
+                reconcile(root, assets, f'`{original}` `客户 TV-latest-windows-amd64.zip`')
 
     def test_matching_upload_preserves_checksum_and_release_notes(self):
         with tempfile.TemporaryDirectory() as directory:
