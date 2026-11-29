@@ -247,9 +247,13 @@ func (h *Host) serve(w http.ResponseWriter, r *http.Request) {
 			reply(w, 503, nil, "工作区仍在关闭，请重启应用后登录", "workspace_close_failed")
 			return
 		}
+		if h.account != nil && h.account.apiLogs != nil {
+			h.account.apiLogs.close()
+		}
 		h.active = nil
 		h.account = nil
 		h.session = ""
+		h.client.setAPILogs(nil)
 		http.SetCookie(w, &http.Cookie{Name: cookieName, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil})
 		reply(w, 200, true, "", "")
 		return
@@ -346,8 +350,12 @@ func (h *Host) Close(ctx context.Context) error {
 		err = h.active.Close(ctx)
 		h.active = nil
 	}
+	if h.account != nil && h.account.apiLogs != nil {
+		h.account.apiLogs.close()
+	}
 	h.session = ""
 	h.account = nil
+	h.client.setAPILogs(nil)
 	h.mu.Unlock()
 	h.transition.Unlock()
 	if h.server != nil {

@@ -2,6 +2,12 @@
 
 All notable public changes to the aihubkit distribution of BeefTV are documented in this file.
 
+## v1.0.13
+
+- 新增本地 API 问题诊断日志，记录发往 aihubkit 平台的请求与响应报文，支持查看原始 HTTP 文本格式并导出 HTML、Excel 和 TXT；大段 Base64 文件内容及二进制响应以大小和 SHA-256 摘要代替。
+- 诊断日志支持自定义保留条数，以及按分组、模型和闭区间时间范围筛选；日期范围选择器提供今天、昨天、近 7 天、本周和近 30 天快捷项，查询只筛选本机已加载日志。
+- 品牌发布为各支持平台增加稳定的 latest 安装包下载别名，并校验别名资产与版本化安装包内容一致。
+
 ## v1.0.12
 
 - 修复平台自动分组返回字符串倍率时客户端登录失败的问题，保留数字倍率和自动定价标签。

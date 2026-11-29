@@ -342,6 +342,7 @@ func managedMediaClient(ctx context.Context, config Config) *beefapi.MediaClient
 		}
 		observation := TransportObservation{Request: req, Body: body, Err: legacyMediaError(err), StartedAt: time.Now(), Dispatched: true, ResponseLimitBytes: 4 << 20, ReceivedBytes: int64(len(body))}
 		if resp != nil {
+			observation.ResponseProto, observation.ResponseStatus = resp.Proto, resp.Status
 			observation.StatusCode = resp.StatusCode
 			observation.HTTPStatus = resp.StatusCode
 			observation.DeclaredResponseBytes = resp.ContentLength
@@ -359,6 +360,7 @@ func managedMediaClient(ctx context.Context, config Config) *beefapi.MediaClient
 			value.Request = value.Request.WithContext(referenceUploadAttempt(value.Request.Context(), meta.Attempt))
 		}
 		if observation.Response != nil {
+			value.ResponseProto, value.ResponseStatus = observation.Response.Proto, observation.Response.Status
 			value.StatusCode = observation.Response.StatusCode
 			value.HTTPStatus = value.StatusCode
 			value.Headers = observation.Response.Header.Clone()

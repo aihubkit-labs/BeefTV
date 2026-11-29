@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 
@@ -66,7 +67,7 @@ Windows 未做 Authenticode 签名；macOS 使用 ad hoc 签名，未做 Apple �
     return notes
 
 
-def prepare_assets(directory, tag, brands=None):
+def prepare_assets(directory, tag, brands=None, latest=False):
     app_version = tag.removeprefix('aihubkit-')
     names = [brand['artifactName'] for brand in brands] if brands else ['BeefTV']
     expected = {f'{name}-{app_version}-{target}{suffix}' for name in names for target, suffix in TARGETS.items()}
@@ -81,6 +82,11 @@ def prepare_assets(directory, tag, brands=None):
     unexpected = {path.name for path in directory.iterdir()} - expected - {'SHA256SUMS.txt'}
     if unexpected:
         raise ValueError(f'Unexpected release assets: {", ".join(sorted(unexpected))}')
+    if latest:
+        if not brands:
+            raise ValueError('Latest assets require the frozen brand inventory')
+        from aihubkit.latest_assets import latest_assets
+        expected |= latest_assets(directory, tag, brands, TARGETS)
     checksums = []
     for name in sorted(expected):
         with (directory / name).open('rb') as stream:
@@ -95,6 +101,8 @@ def main():
     parser.add_argument('--notes', required=True, type=Path)
     parser.add_argument('--assets-dir', type=Path)
     parser.add_argument('--brands', type=Path)
+    parser.add_argument('--latest-assets', action='store_true')
+    parser.add_argument('--repository', default=os.environ.get('GITHUB_REPOSITORY', ''))
     args = parser.parse_args()
     brands = None
     if args.brands:
@@ -106,10 +114,15 @@ def main():
             raise ValueError('Duplicate brand artifact names')
     notes = release_notes(args.tag, VERSION_FILE.read_text(),
                           CHANGELOG_FILE.read_text(encoding='utf-8'), brands)
+    if args.latest_assets:
+        if not brands or not args.assets_dir:
+            raise ValueError('Latest assets require --brands and --assets-dir')
+        from aihubkit.latest_assets import latest_notes
+        notes += '\n' + latest_notes(brands, TARGETS, args.repository)
     if args.assets_dir:
         if not brands:
             raise ValueError('A formal release requires the frozen operational brand inventory')
-        prepare_assets(args.assets_dir, args.tag, brands)
+        prepare_assets(args.assets_dir, args.tag, brands, latest=args.latest_assets)
     args.notes.write_text(notes, encoding='utf-8')
 
 

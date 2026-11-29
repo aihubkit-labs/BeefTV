@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -31,6 +33,8 @@ type account struct {
 	service             *app.Service
 	modelImportWarnings []string
 	uploadToAIHubkit    atomic.Bool
+	apiLogs             *apiDiagnosticStore
+	apiLogsErr          string
 }
 
 func accountScope(origin string, id int) string {
@@ -135,8 +139,49 @@ func (a *account) resolve(ref string) (string, string, bool, error) {
 
 func (a *account) configure(s *app.Service) error {
 	a.service = s
-	s.SetExtensions(app.Extensions{ResolveCredential: a.resolve, ReferenceStorage: a.referenceStorage})
+	s.SetExtensions(app.Extensions{
+		ResolveCredential:                 a.resolve,
+		ReferenceStorage:                  a.referenceStorage,
+		ShouldObserveTransport:            a.shouldObserveTransport,
+		ShouldCaptureTransportRequestBody: a.shouldCaptureTransportRequestBody,
+		ObserveTransport:                  a.observeTransport,
+	})
 	return nil
+}
+
+func (a *account) shouldObserveTransport(req *http.Request) bool {
+	if req == nil || req.URL == nil || a == nil || a.client == nil {
+		return false
+	}
+	base, err := url.Parse(a.client.upstreamOrigin())
+	if err != nil || base.Scheme == "" || base.Host == "" {
+		return false
+	}
+	return strings.EqualFold(req.URL.Scheme, base.Scheme) && strings.EqualFold(req.URL.Host, base.Host)
+}
+
+func (a *account) shouldCaptureTransportRequestBody(req *http.Request) bool {
+	if !a.shouldObserveTransport(req) || req.Body == nil || req.Body == http.NoBody {
+		return false
+	}
+	contentType := strings.ToLower(strings.TrimSpace(strings.Split(req.Header.Get("Content-Type"), ";")[0]))
+	return contentType == "application/json" || strings.HasSuffix(contentType, "+json") || contentType == "application/x-www-form-urlencoded"
+}
+
+func (a *account) observeTransport(observation generation.TransportObservation) {
+	if !a.shouldObserveTransport(observation.Request) {
+		return
+	}
+	requestBody := observation.RequestBody
+	if len(requestBody) == 0 && observation.Request.Body != nil && observation.Request.Body != http.NoBody && observation.Request.ContentLength > 0 {
+		requestBody = []byte(fmt.Sprintf("[request body omitted: content_type=%q, size=%d bytes]", observation.Request.Header.Get("Content-Type"), observation.Request.ContentLength))
+	}
+	entry := makeAPIDiagnostic(observation.Request, requestBody, observation.Body, observation.HTTPStatus, observation.Headers, observation.StartedAt, observation.Err)
+	entry.ResponseProto, entry.ResponseStatusLine = observation.ResponseProto, observation.ResponseStatus
+	if observation.ResponseProto != "" {
+		entry.RequestProto = observation.ResponseProto
+	}
+	a.client.recordDiagnostic(entry)
 }
 
 func (a *account) referenceStorage(_ generation.Config) generation.ReferenceStoragePort {

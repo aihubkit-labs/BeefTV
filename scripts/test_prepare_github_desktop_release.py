@@ -45,6 +45,15 @@ class ReleaseMetadataTests(unittest.TestCase):
 
 
 class ReleaseAssetTests(unittest.TestCase):
+    def test_latest_copies_are_in_the_same_checksum_inventory(self):
+        brands = [{'id': 'customer', 'artifactName': 'BeefTV'}]
+        release.prepare_assets(self.directory, TAG, brands, latest=True)
+        lines = (self.directory / 'SHA256SUMS.txt').read_text().splitlines()
+        self.assertEqual(len(lines), 19)
+        for line in lines:
+            digest, name = line.split('  ')
+            self.assertEqual(digest, hashlib.sha256((self.directory / name).read_bytes()).hexdigest())
+
     def test_every_brand_requires_all_native_installers_and_archives(self):
         brands = [{'artifactName': 'CustomerTV', 'appName': 'CustomerTV', 'origin': 'https://customer.example'},
                   {'artifactName': '客户TV', 'appName': '客户TV', 'origin': 'https://second.example'}]

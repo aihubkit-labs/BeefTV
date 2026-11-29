@@ -1,8 +1,8 @@
 {
-  "appLines": 9833,
+  "appLines": 9848,
   "largeFiles": {
     "backend/internal/handler/project.go": 1029,
-    "backend/internal/protocol/manifest.go": 1624,
+    "backend/internal/protocol/manifest.go": 1604,
     "backend/internal/provider/workflow/mapping.go": 1049,
     "backend/internal/repository/project_mutate.go": 1348,
     "backend/internal/repository/repository.go": 2293,

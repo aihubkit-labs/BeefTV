@@ -140,10 +140,26 @@ func (p appReceiptPort) Observe(observation generation.TransportObservation) {
 		generation.ObserveTransportReceipt(observation, nil, nil, nil)
 		return
 	}
+	if observer := p.service.extensions; observer.ObserveTransport != nil && observer.ShouldObserveTransport != nil && observer.ShouldObserveTransport(observation.Request) {
+		observer.ObserveTransport(observation)
+	}
+	if p.service.repo == nil {
+		generation.ObserveTransportReceipt(observation, nil, nil, nil)
+		return
+	}
 	generation.ObserveTransportReceipt(observation, p.service.repo, func(ctx context.Context) (model.Task, bool) {
 		t, ok := ctx.Value(imageTaskContext{}).(model.Task)
 		return t, ok
 	}, p.service.LogAPICall)
+}
+
+func (p appReceiptPort) CaptureRequestBody(req *http.Request) bool {
+	if p.service == nil {
+		return false
+	}
+	extension := p.service.extensions
+	return extension.ShouldObserveTransport != nil && extension.ShouldCaptureTransportRequestBody != nil &&
+		extension.ShouldObserveTransport(req) && extension.ShouldCaptureTransportRequestBody(req)
 }
 
 func (p appReceiptPort) NotifyPoll(ctx context.Context, event string, err error) {

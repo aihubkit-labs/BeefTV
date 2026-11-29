@@ -125,7 +125,7 @@ jobs:
           path: brand-snapshots
       - name: Require every target and generate SHA-256 checksums
         # The inventory is resolved once in preflight, never refetched during publication.
-        run: python scripts/prepare-github-desktop-release.py --tag "$RELEASE_TAG" --assets-dir dist --brands brand-snapshots/brands.json --notes "$RUNNER_TEMP/release-notes.md"
+        run: python scripts/prepare-github-desktop-release.py --tag "$RELEASE_TAG" --assets-dir dist --brands brand-snapshots/brands.json --latest-assets --notes "$RUNNER_TEMP/release-notes.md"
       - name: Upload all assets before making the release public
         shell: bash
         run: |
@@ -143,5 +143,5 @@ jobs:
           gh release upload "$RELEASE_TAG" dist/* --clobber
           python scripts/aihubkit/verify_uploaded_assets.py --tag "$RELEASE_TAG" --assets-dir dist --notes "$RUNNER_TEMP/release-notes.md"
           gh release upload "$RELEASE_TAG" dist/SHA256SUMS.txt --clobber
-          gh release edit "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md" --draft=false
+          gh release edit "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md" --draft=false --latest
           echo "Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"

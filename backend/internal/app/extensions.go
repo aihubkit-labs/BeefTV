@@ -1,14 +1,19 @@
 package app
 
 import (
+	"net/http"
+
 	"infinite-canvas/backend/internal/generation"
 )
 
 // Extensions are optional host capabilities. The local application has no
 // dependency on the account provider implementing these ports.
 type Extensions struct {
-	ResolveCredential func(ref string) (baseURL, apiKey string, handled bool, err error)
-	ReferenceStorage  func(generation.Config) generation.ReferenceStoragePort
+	ResolveCredential                 func(ref string) (baseURL, apiKey string, handled bool, err error)
+	ReferenceStorage                  func(generation.Config) generation.ReferenceStoragePort
+	ShouldObserveTransport            func(*http.Request) bool
+	ShouldCaptureTransportRequestBody func(*http.Request) bool
+	ObserveTransport                  func(generation.TransportObservation)
 }
 
 func (s *Service) SetExtensions(extensions Extensions) { s.extensions = extensions }

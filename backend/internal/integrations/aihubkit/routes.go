@@ -2,6 +2,7 @@ package aihubkit
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"gorm.io/gorm"
 	"infinite-canvas/backend/internal/bootstrap"
 )
 
@@ -59,12 +61,21 @@ func (h *Host) publicAction(w http.ResponseWriter, r *http.Request, path string)
 		reply(w, 400, nil, "仅桌面应用支持记住账号密码", "invalid_request")
 		return
 	}
+	h.client.beginAPILogCapture()
 	user, token, err := h.client.login(ctx, input.Username, input.Password)
 	if err != nil {
+		h.client.setAPILogs(nil)
 		reply(w, 401, nil, err.Error(), "aihubkit_login_failed")
 		return
 	}
 	a := &account{client: h.client, user: user, token: token, dir: filepath.Join(h.cfg.DataDir, "aihubkit", "accounts", accountScope(h.client.accountOrigin(), user.ID))}
+	a.apiLogs, err = openAPIDiagnosticStore(a.dir)
+	if err != nil {
+		a.apiLogsErr = "无法初始化诊断日志存储：" + err.Error()
+		a.client.setAPILogs(nil)
+	} else {
+		a.client.setAPILogs(a.apiLogs)
+	}
 	if err = a.loadUploadPreference(); err != nil {
 		reply(w, 500, nil, err.Error(), "upload_preference_failed")
 		return
@@ -166,6 +177,88 @@ func (h *Host) accountAction(w http.ResponseWriter, r *http.Request, path string
 		var logs usagePage
 		err = a.client.call(r.Context(), "GET", "/api/log/self?"+query.Encode(), nil, a.token, a.user.ID, &logs)
 		result = logs
+	case path == "diagnostics" && r.Method == "GET":
+		if a.apiLogs == nil {
+			err = errors.New("诊断日志不可用：" + a.apiLogsErr)
+			break
+		}
+		result, err = a.apiLogs.summaries(a.diagnosticKeys())
+	case path == "diagnostics/export" && r.Method == "GET":
+		bounds, rangeErr := diagnosticTimeRange(r.URL.Query())
+		if rangeErr != nil {
+			reply(w, 400, nil, rangeErr.Error(), "invalid_request")
+			return
+		}
+		if a.apiLogs == nil {
+			err = errors.New("诊断日志不可用：" + a.apiLogsErr)
+			break
+		}
+		var entries []apiDiagnostic
+		entries, err = a.apiLogs.all()
+		if err == nil {
+			keys := a.diagnosticKeys()
+			filtered := make([]apiDiagnostic, 0, len(entries))
+			for _, entry := range entries {
+				labels := diagnosticLabels(entry.RequestHeaders, entry.RequestBody, entry.URL, keys)
+				if labels.matches(r.URL.Query()) && bounds.contains(entry.CreatedAt) {
+					entry.Group, entry.Model = labels.Group, labels.Model
+					filtered = append(filtered, entry)
+				}
+			}
+			var data []byte
+			data, err = json.MarshalIndent(map[string]any{"format": "aihubkit-api-diagnostics/v1", "exported_at": time.Now(), "entries": filtered}, "", "  ")
+			if err == nil {
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				w.Header().Set("Content-Disposition", `attachment; filename="aihubkit-diagnostics.json"`)
+				w.Header().Set("Cache-Control", "no-store")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(data)
+				return
+			}
+		}
+	case path == "diagnostics/settings" && (r.Method == "GET" || r.Method == "PUT"):
+		if a.apiLogs == nil {
+			err = errors.New("诊断日志不可用：" + a.apiLogsErr)
+			break
+		}
+		if r.Method == "PUT" {
+			var input struct {
+				Retention int `json:"retention"`
+			}
+			if decode(r, &input) != nil {
+				reply(w, 400, nil, errInvalidDiagnosticRetention.Error(), "invalid_request")
+				return
+			}
+			if err = a.apiLogs.setRetention(input.Retention); err != nil {
+				if errors.Is(err, errInvalidDiagnosticRetention) {
+					reply(w, 400, nil, err.Error(), "invalid_request")
+					return
+				}
+				break
+			}
+		}
+		result = a.apiLogs.settings()
+	case strings.HasPrefix(path, "diagnostics/") && r.Method == "GET":
+		id, parseErr := strconv.ParseUint(strings.TrimPrefix(path, "diagnostics/"), 10, 32)
+		if parseErr != nil || id == 0 {
+			reply(w, 400, nil, "日志编号无效", "invalid_request")
+			return
+		}
+		if a.apiLogs == nil {
+			err = errors.New("诊断日志不可用：" + a.apiLogsErr)
+			break
+		}
+		var entry apiDiagnostic
+		entry, err = a.apiLogs.detail(uint(id))
+		if err == nil {
+			labels := diagnosticLabels(entry.RequestHeaders, entry.RequestBody, entry.URL, a.diagnosticKeys())
+			entry.Group, entry.Model = labels.Group, labels.Model
+		}
+		result = entry
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			reply(w, 404, nil, "日志不存在或已过期，请刷新列表", "not_found")
+			return
+		}
 	case path == "topup" && r.Method == "POST":
 		var input struct {
 			Key string `json:"key"`

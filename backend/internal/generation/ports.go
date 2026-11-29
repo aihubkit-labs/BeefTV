@@ -70,7 +70,10 @@ type LimitsPort interface {
 
 type TransportObservation struct {
 	Request               *http.Request
+	RequestBody           []byte
 	Headers               http.Header
+	ResponseProto         string
+	ResponseStatus        string
 	StartedAt             time.Time
 	StatusCode            int
 	Body                  []byte
@@ -84,6 +87,13 @@ type TransportObservation struct {
 	ReceivedBytes         int64
 	RequestID             string
 	Outcome               string
+}
+
+// RequestBodyCapturePort opts selected outbound calls into a replay-safe
+// request-body snapshot for the transport receipt. The default runtime does
+// not capture request bodies.
+type RequestBodyCapturePort interface {
+	CaptureRequestBody(req *http.Request) bool
 }
 
 type ReceiptPort interface {

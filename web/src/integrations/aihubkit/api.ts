@@ -6,6 +6,10 @@ export type HubSession = { enabled: boolean; authenticated: boolean; rememberLog
 export type HubLoginForm = { username: string; password: string };
 export type HubModel = { id: string; model_type?: string; supported_endpoint_types?: string[] };
 export type UsagePage = { page: number; page_size: number; total: number; items: Array<{ id: number; created_at: number; model_name: string; quota: number; group: string; prompt_tokens: number; completion_tokens: number }> };
+export type HubApiDiagnosticSummary = { id: number; created_at: string; method: string; url: string; response_status: number; duration_ms: number; error?: string; request_body_bytes: number; response_body_bytes: number; group?: string; model?: string };
+export type HubDiagnosticFilters = { group?: string; model?: string; start_time?: string; end_time?: string };
+export type HubApiDiagnostic = HubApiDiagnosticSummary & { request_headers: string; request_body: string; response_headers: string; response_body: string; request_proto?: string; request_host?: string; request_target?: string; request_content_length?: number; response_proto?: string; response_status_line?: string };
+export type HubDiagnosticSettings = { retention: number };
 
 const prefix = "/integrations/aihubkit/";
 let session = "";
@@ -60,6 +64,11 @@ export const hub = {
     catalog: (group: string) => http.post<HubModel[]>(prefix + "catalog", { group }, { timeout: 60_000 }),
     defaultModelConfig: () => http.post<{ config: Partial<AiConfig>; warnings: string[] }>(prefix + "default-model-config", {}, { timeout: 120_000 }),
     logs: (page = 1) => http.get<UsagePage>(prefix + "logs", { params: { p: page, page_size: 10 }, timeout: 60_000 }),
+    diagnostics: () => http.get<HubApiDiagnosticSummary[]>(prefix + "diagnostics", { timeout: 60_000 }),
+    diagnostic: (id: number) => http.get<HubApiDiagnostic>(prefix + `diagnostics/${id}`, { timeout: 60_000 }),
+    diagnosticSettings: () => http.get<HubDiagnosticSettings>(prefix + "diagnostics/settings"),
+    saveDiagnosticSettings: (retention: number) => http.put<HubDiagnosticSettings>(prefix + "diagnostics/settings", { retention }),
+    exportDiagnostics: (filters: HubDiagnosticFilters = {}) => http.raw<Blob>({ method: "get", url: prefix + "diagnostics/export", params: filters, responseType: "blob", timeout: 60_000 }),
     topup: (key: string) => http.post(prefix + "topup", { key }, { timeout: 60_000 }),
     logout: () => http.post(prefix + "logout", {}, { timeout: 660_000 }),
     setUploadPreference: (uploadToAIHubkit: boolean) => http.post<HubSession>(prefix + "upload-preference", { uploadToAIHubkit }),

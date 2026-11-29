@@ -68,14 +68,20 @@ func (c *client) upload(ctx context.Context, token, filename, contentType string
 	if r.Header.Get("Content-Type") == "" {
 		r.Header.Set("Content-Type", contentType)
 	}
+	started := time.Now()
 	resp, err := c.uploadHTTP.Do(r)
 	if err != nil {
+		requestMeta := []byte(fmt.Sprintf("[binary upload omitted: filename=%q, content_type=%q, size=%d bytes]", filepath.Base(filename), contentType, size))
+		c.recordAPI(r, requestMeta, nil, nil, started, err)
 		if ctx.Err() != nil {
 			return "", time.Time{}, ctx.Err()
 		}
 		return "", time.Time{}, errors.New("文件上传失败或链接已过期，请重试")
 	}
 	defer resp.Body.Close()
+	requestMeta := []byte(fmt.Sprintf("[binary upload omitted: filename=%q, content_type=%q, size=%d bytes]", filepath.Base(filename), contentType, size))
+	responseBody, _ := io.ReadAll(io.LimitReader(resp.Body, apiDiagnosticBodyLimit))
+	c.recordAPI(r, requestMeta, responseBody, resp, started, nil)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return "", time.Time{}, errors.New("文件存储拒绝上传，请重试")
 	}
