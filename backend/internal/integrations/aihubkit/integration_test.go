@@ -315,6 +315,26 @@ func testAccountWorkspace(t *testing.T, profile bootstrap.Profile) {
 		return envelope.Data.Session
 	}
 	first := login("first")
+	diagnosticsRequest := httptest.NewRequest("GET", "http://127.0.0.1:54321"+apiPrefix+"diagnostics", nil)
+	diagnosticsRequest.Header.Set(sessionHeader, first)
+	if profile == bootstrap.ProfileDesktop {
+		diagnosticsRequest.Header.Set("X-Desktop-Token", h.LaunchToken())
+	}
+	diagnosticsResponse := httptest.NewRecorder()
+	h.Handler().ServeHTTP(diagnosticsResponse, diagnosticsRequest)
+	if diagnosticsResponse.Code != 200 || !strings.Contains(diagnosticsResponse.Body.String(), "/api/user/login") || strings.Contains(diagnosticsResponse.Body.String(), "password") {
+		t.Fatalf("diagnostics did not retain the account API request: status=%d body=%s", diagnosticsResponse.Code, diagnosticsResponse.Body.String())
+	}
+	exportRequest := httptest.NewRequest("GET", "http://127.0.0.1:54321"+apiPrefix+"diagnostics/export", nil)
+	exportRequest.Header.Set(sessionHeader, first)
+	if profile == bootstrap.ProfileDesktop {
+		exportRequest.Header.Set("X-Desktop-Token", h.LaunchToken())
+	}
+	exportResponse := httptest.NewRecorder()
+	h.Handler().ServeHTTP(exportResponse, exportRequest)
+	if exportResponse.Code != 200 || !strings.Contains(exportResponse.Header().Get("Content-Disposition"), "aihubkit-diagnostics.json") || !strings.Contains(exportResponse.Body.String(), `"format": "aihubkit-api-diagnostics/v1"`) || !strings.Contains(exportResponse.Body.String(), "password") || !strings.Contains(exportResponse.Body.String(), "management-secret") {
+		t.Fatalf("diagnostics export failed: status=%d headers=%v body=%s", exportResponse.Code, exportResponse.Header(), exportResponse.Body.String())
+	}
 	if profile == bootstrap.ProfileDesktop {
 		request("POST", apiPrefix+"login-form", `{}`, "", "", 409)
 	}

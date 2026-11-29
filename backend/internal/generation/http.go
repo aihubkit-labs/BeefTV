@@ -293,6 +293,11 @@ func doBinaryWithAdmission(req *http.Request, onChunk func(string, []byte), admi
 	trace := &transportTrace{}
 	req = trace.attach(req)
 	observation := TransportObservation{Request: req, StartedAt: startedAt, ResponseLimitBytes: MaxResponseBytes}
+	if runtime, ok := RuntimeFromContext(req.Context()); ok {
+		if capture, ok := runtime.Receipts.(RequestBodyCapturePort); ok && capture.CaptureRequestBody(req) {
+			observation.RequestBody = snapshotRequestBody(req)
+		}
+	}
 	defer func() {
 		observation.Dispatched, observation.TransportPhase = trace.result(resultErr)
 		if len(observation.Body) == 0 {
@@ -411,6 +416,7 @@ func doBinaryWithAdmission(req *http.Request, onChunk func(string, []byte), admi
 	}
 	defer resp.Body.Close()
 	observation.Headers = resp.Header.Clone()
+	observation.ResponseProto, observation.ResponseStatus = resp.Proto, resp.Status
 	observation.HTTPStatus = resp.StatusCode
 	observation.StatusCode = resp.StatusCode
 	observation.DeclaredResponseBytes = resp.ContentLength
@@ -483,6 +489,19 @@ func doBinaryWithAdmission(req *http.Request, onChunk func(string, []byte), admi
 		_ = runtime.Limits.RecordChannelResult(req.Context(), channelID, false)
 	}
 	return data, mimeType, nil
+}
+
+func snapshotRequestBody(req *http.Request) []byte {
+	if req == nil || req.GetBody == nil {
+		return nil
+	}
+	body, err := req.GetBody()
+	if err != nil {
+		return nil
+	}
+	data, _ := io.ReadAll(body)
+	_ = body.Close()
+	return data
 }
 
 func generationRequestTimeout(req *http.Request) time.Duration {

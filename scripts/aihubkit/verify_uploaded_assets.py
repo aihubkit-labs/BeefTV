@@ -25,6 +25,11 @@ def reconcile(directory, assets, notes):
         by_content[(asset['digest'], asset['size'])].append(asset)
     mapping, checksums = {}, []
     for path in local:
+        if path.name.startswith('aihubkit-') and '-latest-' in path.name and path.name not in names:
+            raise ValueError('Stable latest filename was changed or is missing: ' + path.name)
+    # Reserve exact names first: versioned files and latest copies share bytes.
+    local.sort(key=lambda path: path.name not in names)
+    for path in local:
         with path.open('rb') as stream:
             digest = hashlib.file_digest(stream, 'sha256').hexdigest()
         candidates = by_content[('sha256:' + digest, path.stat().st_size)]

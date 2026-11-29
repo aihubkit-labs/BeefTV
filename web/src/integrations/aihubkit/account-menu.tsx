@@ -10,6 +10,7 @@ import { flushCanvasStorePersistence } from "@/stores/canvas/use-canvas-store";
 import { flushAssetStorePersistence } from "@/stores/use-asset-store";
 import { hub, setHubSession } from "./api";
 import { HubAccountModels } from "./account-models";
+import { HubAccountDiagnostics } from "./account-diagnostics";
 import { useHubSession, useUpdateHubSession } from "./gate";
 import { useHubBrand } from "./brand";
 
@@ -93,6 +94,7 @@ function AccountPanel() {
                 { title: "模型", dataIndex: "model_name" }, { title: "分组", dataIndex: "group" },
                 { title: "费用（额度）", dataIndex: "quota", render: (value: number) => (value / 500000).toFixed(6) },
             ]} /> },
+            { key: "diagnostics", label: "问题诊断", children: tab === "diagnostics" ? <HubAccountDiagnostics scope={session.scope} /> : null },
         ]} />
         {leaving && <AppModal open title="正在退出" footer={null} closable={false} maskClosable={false} keyboard={false}><p>正在保存并关闭当前工作区，请等待应用重新加载。</p></AppModal>}
     </div>;

@@ -9,6 +9,10 @@ description: BeefTV后端核心持久化表与状态边界
 
 ## 结构迁移与版本
 
+### aihubkit 独立 API 诊断库
+
+aihubkit 模块在各账号独立目录维护 `aihubkit-api-diagnostics.sqlite`，不改动官方工作区库。模块追加创建 `api_diagnostics` 表，保存请求方法、地址、请求和响应头部及正文、状态、时间、毫秒耗时、传输错误和正文原始字节数；Base64 文件内容及二进制响应只保留大小与 SHA-256 摘要。为还原 HTTP 文本追加 `request_proto`、`request_host`、`request_target`、可空的 `request_content_length`、`response_proto` 和 `response_status_line`，历史记录保持空值，不推测协议版本或原始长度。列表的 `group`、`model` 筛选字段由已有请求与当前账号凭据关联得出，不新增存储列，列表查询仅投影必要 JSON 字段，不加载完整正文。`api_diagnostic_preferences` 表使用固定主键 `id=1` 保存该账号的正整数 `retention`，默认 500，不设业务上限；保存条数和删除超出的最旧记录在同一事务中完成。列表、详情、导出及设置均由当前账号宿主访问，不跨账号查询。
+
 ### 本地模型配置加密
 
 `local-model-config.json` 和它的 `.bak` 使用 `schemaVersion: 2` 外层封装，`encryptedConfig` 为 AES-GCM 密文。解密后仍使用原有 provider state、revision 与助手默认授权记录；保存冲突校验保持不变。API Key、Secret Key 和自定义 Header 值不以明文保存在这些文件或持久任务输入中。明文旧配置可以读取，在下一次成功保存时连同备份迁移。

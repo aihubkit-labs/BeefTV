@@ -14,6 +14,7 @@ import (
 	"net/http/cookiejar"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"infinite-canvas/backend/internal/integrations/aihubkit/branding"
@@ -69,11 +70,82 @@ type CatalogModel struct {
 	Endpoints []string `json:"supported_endpoint_types"`
 }
 type client struct {
-	origin       string
-	platformName string
-	brand        *branding.Service
-	http         *http.Client
-	uploadHTTP   *http.Client
+	origin               string
+	platformName         string
+	brand                *branding.Service
+	http                 *http.Client
+	uploadHTTP           *http.Client
+	apiDiagnosticCapture *apiDiagnosticCapture
+}
+
+type apiDiagnosticCapture struct {
+	mu             sync.Mutex
+	store          *apiDiagnosticStore
+	pending        []apiDiagnostic
+	capturePending bool
+}
+
+func (c *client) recordAPI(req *http.Request, requestBody, responseBody []byte, response *http.Response, started time.Time, callErr error) {
+	status := 0
+	var headers http.Header
+	if response != nil {
+		status, headers = response.StatusCode, response.Header
+	}
+	entry := makeAPIDiagnostic(req, requestBody, responseBody, status, headers, started, callErr)
+	if response != nil {
+		entry.ResponseProto, entry.ResponseStatusLine = response.Proto, response.Status
+		if response.Proto != "" {
+			entry.RequestProto = response.Proto
+		}
+	}
+	c.recordDiagnostic(entry)
+}
+
+func (c *client) recordDiagnostic(entry apiDiagnostic) {
+	state := c.apiDiagnosticCapture
+	if state == nil {
+		return
+	}
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.store != nil {
+		state.store.append(entry)
+		return
+	}
+	if state.capturePending {
+		state.pending = append(state.pending, entry)
+	}
+}
+
+func (c *client) beginAPILogCapture() {
+	if c.apiDiagnosticCapture == nil {
+		c.apiDiagnosticCapture = &apiDiagnosticCapture{}
+	}
+	state := c.apiDiagnosticCapture
+	state.mu.Lock()
+	state.store = nil
+	state.pending = nil
+	state.capturePending = true
+	state.mu.Unlock()
+}
+
+func (c *client) setAPILogs(store *apiDiagnosticStore) {
+	if c.apiDiagnosticCapture == nil {
+		c.apiDiagnosticCapture = &apiDiagnosticCapture{}
+	}
+	state := c.apiDiagnosticCapture
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	state.store = store
+	state.capturePending = false
+	if store != nil {
+		for _, entry := range state.pending {
+			store.append(entry)
+		}
+		state.pending = nil
+	} else {
+		state.pending = nil
+	}
 }
 
 func newClient() *client {
@@ -81,7 +153,7 @@ func newClient() *client {
 	h.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	uploadHTTP := outbound.OutboundHTTPClient(10 * time.Minute)
 	uploadHTTP.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &client{origin: Origin, platformName: "aihubkit", http: h, uploadHTTP: uploadHTTP}
+	return &client{origin: Origin, platformName: "aihubkit", http: h, uploadHTTP: uploadHTTP, apiDiagnosticCapture: &apiDiagnosticCapture{}}
 }
 
 func (c *client) upstreamOrigin() string {
@@ -112,11 +184,13 @@ func (c *client) displayName() string {
 // URLs. Failure messages are mapped from an exact allowlist rather than echoed.
 func (c *client) call(ctx context.Context, method, path string, payload any, token string, userID int, result any) error {
 	var body io.Reader
+	var requestBody []byte
 	if payload != nil {
 		b, err := json.Marshal(payload)
 		if err != nil {
 			return err
 		}
+		requestBody = b
 		body = bytes.NewReader(b)
 	}
 	r, err := http.NewRequestWithContext(ctx, method, c.upstreamOrigin()+path, body)
@@ -133,9 +207,11 @@ func (c *client) call(ctx context.Context, method, path string, payload any, tok
 	if userID > 0 {
 		r.Header.Set("New-Api-User", strconv.Itoa(userID))
 	}
+	started := time.Now()
 	var trace outbound.TransportTrace
 	resp, err := c.http.Do(trace.Attach(r))
 	if err != nil {
+		c.recordAPI(r, requestBody, nil, nil, started, err)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -148,6 +224,11 @@ func (c *client) call(ctx context.Context, method, path string, payload any, tok
 		return &hubConnectionError{phase: label, retryable: !errors.As(err, &certificate)}
 	}
 	defer resp.Body.Close()
+	responseBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	c.recordAPI(r, requestBody, responseBody, resp, started, readErr)
+	if readErr != nil {
+		return errors.New("平台响应读取失败")
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return errors.New("平台拒绝请求，请检查账号权限、凭据和额度")
 	}
@@ -157,7 +238,7 @@ func (c *client) call(ctx context.Context, method, path string, payload any, tok
 		Object  string          `json:"object"`
 		Message string          `json:"message"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&envelope); err != nil {
+	if err := json.Unmarshal(responseBody, &envelope); err != nil {
 		return errors.New("平台响应格式无效")
 	}
 	if !envelope.Success && envelope.Object != "list" {
