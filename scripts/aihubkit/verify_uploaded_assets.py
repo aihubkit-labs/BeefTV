@@ -5,7 +5,17 @@ from collections import defaultdict
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
+from urllib.parse import quote
+
+
+def filename_marker(name):
+    latest = name.rfind('-latest-')
+    if latest >= 0:
+        return name[latest:]
+    versions = list(re.finditer(r'-v\d+\.\d+\.\d+-', name))
+    return name[versions[-1].start():] if versions else ''
 
 
 def reconcile(directory, assets, notes):
@@ -24,9 +34,6 @@ def reconcile(directory, assets, notes):
         names.add(name)
         by_content[(asset['digest'], asset['size'])].append(asset)
     mapping, checksums = {}, []
-    for path in local:
-        if path.name.startswith('aihubkit-') and '-latest-' in path.name and path.name not in names:
-            raise ValueError('Stable latest filename was changed or is missing: ' + path.name)
     # Reserve exact names first: versioned files and latest copies share bytes.
     local.sort(key=lambda path: path.name not in names)
     for path in local:
@@ -35,9 +42,16 @@ def reconcile(directory, assets, notes):
         candidates = by_content[('sha256:' + digest, path.stat().st_size)]
         matching = next((a for a in candidates if a['name'] == path.name), None)
         if matching is None:
-            if len(candidates) != 1:
+            marker = filename_marker(path.name)
+            marked = [a for a in candidates if marker and filename_marker(a['name']) == marker]
+            if len(marked) == 1:
+                matching = marked[0]
+            elif marker:
+                raise ValueError('Uploaded asset filename marker was changed or is missing: ' + path.name)
+            elif len(candidates) == 1:
+                matching = candidates[0]
+            else:
                 raise ValueError('Cannot verify uploaded bytes for ' + path.name)
-            matching = candidates[0]
         candidates.remove(matching)
         mapping[path.name] = matching['name']
         checksums.append(f"{digest}  {matching['name']}\n")
@@ -45,6 +59,7 @@ def reconcile(directory, assets, notes):
     # Replace download references only; the displayed application name stays intact.
     for original, uploaded in mapping.items():
         notes = notes.replace('`' + original + '`', '`' + uploaded + '`')
+        notes = notes.replace(quote(original, safe=''), quote(uploaded, safe=''))
     return notes
 
 

@@ -1,6 +1,7 @@
 """Add stable download copies to an already validated branded release inventory."""
 import re
 import shutil
+from urllib.parse import quote
 
 
 def latest_assets(directory, tag, brands, targets):
@@ -12,7 +13,7 @@ def latest_assets(directory, tag, brands, targets):
             raise ValueError('Invalid stable brand ID')
         for target, installer in targets.items():
             for suffix in (installer, '.zip'):
-                name = f'aihubkit-{brand_id}-latest-{target}{suffix}'
+                name = f"{brand['artifactName']}-latest-{target}{suffix}"
                 source = directory / f"{brand['artifactName']}-{version}-{target}{suffix}"
                 if name in copies or (directory / name).exists():
                     raise ValueError('Duplicate latest asset: ' + name)
@@ -30,10 +31,16 @@ def latest_notes(brands, targets, repository):
         raise ValueError('Latest download links require a GitHub owner/repository')
     rows = ['## 固定下载链接', '',
             '以下额外的 latest 文件与本次版本文件内容一致。官网可长期使用这些链接，后续正式发布成功后自动指向新版本。', '',
-            '| 品牌 ID | 平台 | 最新安装包 | 最新便携包 |', '| --- | --- | --- | --- |']
+            '| 客户端 | 品牌 ID | 平台 | 最新安装包 | 最新便携包 |', '| --- | --- | --- | --- | --- |']
     base = f'https://github.com/{repository}/releases/latest/download/'
     for brand in brands:
         for target, suffix in targets.items():
-            name = f"aihubkit-{brand['id']}-latest-{target}"
-            rows.append(f"| {brand['id']} | {target} | [安装包]({base}{name}{suffix}) | [ZIP]({base}{name}.zip) |")
+            name = f"{brand['artifactName']}-latest-{target}"
+            installer = name + suffix
+            archive = name + '.zip'
+            rows.append(
+                f"| {brand['appName']} | {brand['id']} | {target} "
+                f"| [安装包]({base}{quote(installer, safe='')})（`{installer}`） "
+                f"| [ZIP]({base}{quote(archive, safe='')})（`{archive}`） |"
+            )
     return '\n'.join(rows) + '\n'

@@ -2,6 +2,10 @@
 
 All notable public changes to the aihubkit distribution of BeefTV are documented in this file.
 
+## v1.0.14
+
+- 将稳定 latest 下载包改为与客户端版本包同名，仅把版本号替换为 `latest`，例如 `ZModelTV-v1.0.14-darwin-arm64.dmg` 对应 `ZModelTV-latest-darwin-arm64.dmg`；保留现有版本化安装包，并让发布说明链接指向实际上传后的文件名。
+
 ## v1.0.13
 
 - 新增本地 API 问题诊断日志，记录发往 aihubkit 平台的请求与响应报文，支持查看原始 HTTP 文本格式并导出 HTML、Excel 和 TXT；大段 Base64 文件内容及二进制响应以大小和 SHA-256 摘要代替。
