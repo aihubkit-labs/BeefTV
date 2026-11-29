@@ -44,9 +44,25 @@ type User struct {
 	UsedQuota   int64  `json:"used_quota"`
 }
 type Group struct {
-	Desc  string  `json:"desc"`
-	Ratio float64 `json:"ratio"`
+	Desc  string `json:"desc"`
+	Ratio any    `json:"ratio"` // The platform returns a number or an automatic-pricing label.
 }
+
+func (g *Group) UnmarshalJSON(data []byte) error {
+	type wireGroup Group
+	var value wireGroup
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	switch value.Ratio.(type) {
+	case float64, string:
+		*g = Group(value)
+		return nil
+	default:
+		return errors.New("平台分组倍率格式无效")
+	}
+}
+
 type CatalogModel struct {
 	ID        string   `json:"id"`
 	Type      string   `json:"model_type"`
@@ -93,7 +109,7 @@ func (c *client) displayName() string {
 }
 
 // Remote error bodies and transport errors may contain credentials or signed
-// URLs. Only bounded, structured data from successful responses crosses here.
+// URLs. Failure messages are mapped from an exact allowlist rather than echoed.
 func (c *client) call(ctx context.Context, method, path string, payload any, token string, userID int, result any) error {
 	var body io.Reader
 	if payload != nil {
@@ -139,17 +155,34 @@ func (c *client) call(ctx context.Context, method, path string, payload any, tok
 		Success bool            `json:"success"`
 		Data    json.RawMessage `json:"data"`
 		Object  string          `json:"object"`
+		Message string          `json:"message"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&envelope); err != nil {
 		return errors.New("平台响应格式无效")
 	}
 	if !envelope.Success && envelope.Object != "list" {
-		return errors.New("平台操作未成功，请检查输入、账号状态或稍后重试")
+		return platformOperationError(envelope.Message)
 	}
 	if result != nil && json.Unmarshal(envelope.Data, result) != nil {
 		return errors.New("平台响应数据无效")
 	}
 	return nil
+}
+
+func platformOperationError(message string) error {
+	// These are public account errors from the platform, never provider details.
+	switch message {
+	case "Turnstile token 为空":
+		return errors.New("平台要求人机验证，当前客户端尚未接入此验证，暂时无法登录；请使用平台官网")
+	case "Turnstile 校验失败，请刷新重试！":
+		return errors.New("平台人机验证失败，请重新验证后重试")
+	case "用户名或密码错误，或用户已被封禁", "Username or password is incorrect, or user has been banned":
+		return errors.New("用户名或密码错误，或账号已被禁用")
+	case "管理员关闭了密码登录", "Password login has been disabled by administrator":
+		return errors.New("平台已关闭密码登录，请使用平台官网提供的登录方式")
+	default:
+		return errors.New("平台操作未成功，请检查输入、账号状态或稍后重试")
+	}
 }
 
 func (c *client) login(ctx context.Context, username, password string) (User, string, error) {
@@ -163,14 +196,14 @@ func (c *client) login(ctx context.Context, username, password string) (User, st
 	var user User
 	err := loginClient.call(ctx, "POST", "/api/user/login", map[string]string{"username": username, "password": password}, "", 0, &user)
 	if err != nil {
-		return User{}, "", err
+		return User{}, "", fmt.Errorf("账号密码验证失败：%w", err)
 	}
 	if user.ID <= 0 || user.Status != 1 {
 		return User{}, "", errors.New("账号不可用，或该账号需要其他登录验证")
 	}
 	var token string
 	if err := loginClient.call(ctx, "GET", "/api/user/token", nil, "", user.ID, &token); err != nil {
-		return User{}, "", err
+		return User{}, "", fmt.Errorf("获取账号管理凭据失败：%w", err)
 	}
 	if strings.TrimSpace(token) == "" {
 		return User{}, "", errors.New("未取得账号管理凭据")

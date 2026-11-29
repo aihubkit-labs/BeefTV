@@ -2,7 +2,7 @@ import { apiBaseURL, apiClient, http } from "@/services/api/request";
 import type { AiConfig } from "@/stores/use-config-store";
 
 export type HubUser = { id: number; username: string; display_name: string; group: string; quota: number; used_quota: number };
-export type HubSession = { enabled: boolean; authenticated: boolean; rememberLoginAvailable?: boolean; uploadToAIHubkit?: boolean; session?: string; scope?: string; user?: HubUser; groups?: Record<string, { desc: string; ratio: number }>; modelImportWarnings?: string[] };
+export type HubSession = { enabled: boolean; authenticated: boolean; rememberLoginAvailable?: boolean; uploadToAIHubkit?: boolean; session?: string; scope?: string; user?: HubUser; groups?: Record<string, { desc: string; ratio: number | string }>; modelImportWarnings?: string[] };
 export type HubLoginForm = { username: string; password: string };
 export type HubModel = { id: string; model_type?: string; supported_endpoint_types?: string[] };
 export type UsagePage = { page: number; page_size: number; total: number; items: Array<{ id: number; created_at: number; model_name: string; quota: number; group: string; prompt_tokens: number; completion_tokens: number }> };

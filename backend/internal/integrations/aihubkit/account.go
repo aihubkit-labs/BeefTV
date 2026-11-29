@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -39,7 +40,7 @@ func accountScope(origin string, id int) string {
 
 func (a *account) prepare(ctx context.Context) error {
 	if err := a.client.call(ctx, "GET", "/api/user/self/groups", nil, a.token, a.user.ID, &a.groups); err != nil {
-		return err
+		return fmt.Errorf("读取账号分组失败：%w", err)
 	}
 	a.keys = map[string]string{}
 	b, err := os.ReadFile(filepath.Join(a.dir, "aihubkit-keys.enc"))

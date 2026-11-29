@@ -240,7 +240,7 @@ func testAccountWorkspace(t *testing.T, profile bootstrap.Profile) {
 			}
 			io.WriteString(w, `{"success":true,"data":"management-secret"}`)
 		case "/api/user/self/groups":
-			io.WriteString(w, `{"success":true,"data":{"video_官key":{"desc":"Video","ratio":1}}}`)
+			io.WriteString(w, `{"success":true,"data":{"video_官key":{"desc":"Video","ratio":1},"auto":{"desc":"Automatic","ratio":"自动"}}}`)
 		case "/api/token/":
 			created.Add(1)
 			io.WriteString(w, `{"success":true,"data":{"key":"inference-secret"}}`)
